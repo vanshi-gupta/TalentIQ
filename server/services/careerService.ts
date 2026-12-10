@@ -1,7 +1,8 @@
 import { getDb, newId, nowIso, parseJson } from '../database.js';
-import type { Candidate, CandidateRoadmap, Job, RoadmapMilestone } from '../types.js';
+import type { Candidate, CandidateRoadmap, Job, RoadmapMilestone, SkillProofSubmission } from '../types.js';
 import { bridgeForSkill } from './alternativeJobsService.js';
-import { calculateMatch } from './matchingEngine.js';
+import { buildMatchEvidence } from './evidenceService.js';
+import { calculateMatch, highestCandidateEducation } from './matchingEngine.js';
 import { canonicalSkill } from './skills.js';
 
 export interface SkillGapItem {
@@ -61,9 +62,65 @@ export function analyzeSkillGaps(candidate: Candidate, jobs: Job[], targetJobId?
       };
     });
 
+  const targetMatch = targetJob ? calculateMatch(candidate, targetJob) : null;
+  const candidateEdu = highestCandidateEducation(candidate);
+  const evidence = targetJob
+    ? buildMatchEvidence({
+        candidate,
+        job: targetJob,
+        matchedSkills: targetMatch?.matchedSkills ?? candidate.skills,
+        missingSkills: targetMatch?.missingSkills ?? [],
+        requiredYears: targetJob.minExperience,
+        candidateYears: candidate.yearsExperience,
+        requiredEducationLabel: targetJob.educationRequirement,
+        candidateEducationLabel: candidateEdu.label,
+      })
+    : buildMatchEvidence({
+        candidate,
+        job: {
+          id: 'general',
+          title: candidate.title || 'Target Role',
+          department: '',
+          location: '',
+          employmentType: 'Full-time',
+          description: '',
+          requiredSkills: candidate.skills,
+          preferredSkills: [],
+          minExperience: candidate.yearsExperience,
+          maxExperience: 0,
+          educationRequirement: '',
+          status: 'active',
+          isSample: false,
+          createdAt: '',
+          updatedAt: '',
+        },
+        matchedSkills: candidate.skills,
+        missingSkills: [],
+        requiredYears: candidate.yearsExperience,
+        candidateYears: candidate.yearsExperience,
+        requiredEducationLabel: '',
+        candidateEducationLabel: candidateEdu.label,
+      });
+
+  const documentedSkills = evidence
+    .filter((item) => (item.category === 'skill' || item.category === 'project') && item.status === 'confirmed' && item.source !== 'Candidate skills profile' && item.source !== 'Skills section')
+    .map((item) => ({
+      skill: item.claim.replace(/^Skill:\s*/i, ''),
+      source: item.source,
+      excerpt: item.excerpt,
+    }));
+
+  const documentedSet = new Set(documentedSkills.map((d) => d.skill.toLowerCase()));
+  const needsMoreEvidence = evidence
+    .filter((item) => (item.category === 'skill' || item.category === 'project') && (item.status === 'inferred' || item.source === 'Candidate skills profile' || item.source === 'Skills section'))
+    .map((item) => item.claim.replace(/^Skill:\s*/i, ''))
+    .filter((s, i, arr) => !documentedSet.has(s.toLowerCase()) && arr.indexOf(s) === i);
+
   return {
     targetJob,
-    matchedSkills: targetJob ? calculateMatch(candidate, targetJob).matchedSkills : candidate.skills,
+    matchedSkills: targetMatch ? targetMatch.matchedSkills : candidate.skills,
+    documentedSkills,
+    needsMoreEvidence,
     gaps: items,
   };
 }
@@ -163,10 +220,89 @@ function defaultMilestonesForRole(targetRole: string, candidate: Candidate, gaps
 interface RoadmapRow {
   id: string;
   user_id: string;
+  job_id?: string | null;
   target_role: string;
   milestones_json: string;
+  source?: string;
   created_at: string;
   updated_at: string;
+}
+
+function mapRoadmapRow(row: RoadmapRow): CandidateRoadmap {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    jobId: row.job_id ?? null,
+    targetRole: row.target_role,
+    milestones: parseJson<RoadmapMilestone[]>(row.milestones_json, []),
+    source: row.source === 'gemini' ? 'gemini' : 'deterministic',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function listSavedRoadmaps(userId: string): CandidateRoadmap[] {
+  const rows = getDb()
+    .prepare('SELECT * FROM candidate_roadmaps WHERE user_id = ? ORDER BY updated_at DESC')
+    .all(userId) as unknown as RoadmapRow[];
+  return rows.map(mapRoadmapRow);
+}
+
+export function createOrSaveRoadmap(
+  userId: string,
+  candidate: Candidate,
+  jobs: Job[],
+  params: { jobId?: string; targetRole?: string },
+): CandidateRoadmap {
+  const database = getDb();
+  const matchedJob = params.jobId
+    ? jobs.find((j) => j.id === params.jobId)
+    : jobs.find((j) => params.targetRole && j.title.toLowerCase().includes(params.targetRole.toLowerCase()));
+  const desiredRole = params.targetRole?.trim() || matchedJob?.title || candidate.title || 'Full Stack Developer';
+
+  const existing = matchedJob
+    ? (database
+        .prepare('SELECT * FROM candidate_roadmaps WHERE user_id = ? AND job_id = ? ORDER BY updated_at DESC LIMIT 1')
+        .get(userId, matchedJob.id) as RoadmapRow | undefined)
+    : (database
+        .prepare('SELECT * FROM candidate_roadmaps WHERE user_id = ? AND lower(target_role) = lower(?) ORDER BY updated_at DESC LIMIT 1')
+        .get(userId, desiredRole) as RoadmapRow | undefined);
+
+  const gapResult = analyzeSkillGaps(candidate, jobs, matchedJob?.id);
+  const milestones = defaultMilestonesForRole(desiredRole, candidate, gapResult.gaps);
+  const id = existing?.id ?? newId();
+  const ts = nowIso();
+
+  if (existing) {
+    // Preserve completed flags on milestones that still match by id
+    const completedSet = new Set(
+      parseJson<RoadmapMilestone[]>(existing.milestones_json, [])
+        .filter((m) => m.completed)
+        .map((m) => m.id),
+    );
+    const mergedMilestones = milestones.map((m) => (completedSet.has(m.id) ? { ...m, completed: true } : m));
+    database
+      .prepare('UPDATE candidate_roadmaps SET job_id = ?, target_role = ?, milestones_json = ?, source = ?, updated_at = ? WHERE id = ?')
+      .run(matchedJob?.id ?? null, desiredRole, JSON.stringify(mergedMilestones), 'deterministic', ts, existing.id);
+    const row = database.prepare('SELECT * FROM candidate_roadmaps WHERE id = ?').get(existing.id) as unknown as RoadmapRow;
+    return mapRoadmapRow(row);
+  }
+
+  database
+    .prepare(
+      'INSERT INTO candidate_roadmaps (id, user_id, job_id, target_role, milestones_json, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(id, userId, matchedJob?.id ?? null, desiredRole, JSON.stringify(milestones), 'deterministic', ts, ts);
+
+  const created = database.prepare('SELECT * FROM candidate_roadmaps WHERE id = ?').get(id) as unknown as RoadmapRow;
+  return mapRoadmapRow(created);
+}
+
+export function deleteSavedRoadmap(userId: string, roadmapId: string): boolean {
+  const result = getDb()
+    .prepare('DELETE FROM candidate_roadmaps WHERE id = ? AND user_id = ?')
+    .run(roadmapId, userId);
+  return Number(result.changes) > 0;
 }
 
 export function getOrGenerateRoadmap(userId: string, candidate: Candidate, jobs: Job[], targetRoleInput?: string): CandidateRoadmap {
@@ -177,47 +313,24 @@ export function getOrGenerateRoadmap(userId: string, candidate: Candidate, jobs:
     .get(userId) as RoadmapRow | undefined;
 
   if (existing && (!targetRoleInput || existing.target_role.toLowerCase() === desiredRole.toLowerCase())) {
-    return {
-      id: existing.id,
-      userId: existing.user_id,
-      targetRole: existing.target_role,
-      milestones: parseJson<RoadmapMilestone[]>(existing.milestones_json, []),
-      createdAt: existing.created_at,
-      updatedAt: existing.updated_at,
-    };
+    return mapRoadmapRow(existing);
   }
 
-  const matchedJob = jobs.find((j) => j.title.toLowerCase().includes(desiredRole.toLowerCase()));
-  const gapResult = analyzeSkillGaps(candidate, jobs, matchedJob?.id);
-  const milestones = defaultMilestonesForRole(desiredRole, candidate, gapResult.gaps);
-  const id = existing?.id ?? newId();
-  const ts = nowIso();
-
-  if (existing) {
-    database
-      .prepare('UPDATE candidate_roadmaps SET target_role = ?, milestones_json = ?, updated_at = ? WHERE id = ?')
-      .run(desiredRole, JSON.stringify(milestones), ts, existing.id);
-  } else {
-    database
-      .prepare('INSERT INTO candidate_roadmaps (id, user_id, target_role, milestones_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, userId, desiredRole, JSON.stringify(milestones), ts, ts);
-  }
-
-  return {
-    id,
-    userId,
-    targetRole: desiredRole,
-    milestones,
-    createdAt: existing?.created_at ?? ts,
-    updatedAt: ts,
-  };
+  return createOrSaveRoadmap(userId, candidate, jobs, { targetRole: desiredRole });
 }
 
-export function toggleRoadmapMilestone(userId: string, milestoneId: string, completed: boolean): CandidateRoadmap {
+export function toggleRoadmapMilestone(
+  userId: string,
+  milestoneId: string,
+  completed: boolean,
+  roadmapId?: string,
+): CandidateRoadmap {
   const database = getDb();
-  const existing = database
-    .prepare('SELECT * FROM candidate_roadmaps WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1')
-    .get(userId) as RoadmapRow | undefined;
+  const existing = (roadmapId
+    ? database.prepare('SELECT * FROM candidate_roadmaps WHERE id = ? AND user_id = ?').get(roadmapId, userId)
+    : database.prepare('SELECT * FROM candidate_roadmaps WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1').get(userId)) as
+    | RoadmapRow
+    | undefined;
   if (!existing) {
     throw new Error('Roadmap not initialized.');
   }
@@ -228,14 +341,8 @@ export function toggleRoadmapMilestone(userId: string, milestoneId: string, comp
   database
     .prepare('UPDATE candidate_roadmaps SET milestones_json = ?, updated_at = ? WHERE id = ?')
     .run(JSON.stringify(milestones), ts, existing.id);
-  return {
-    id: existing.id,
-    userId: existing.user_id,
-    targetRole: existing.target_role,
-    milestones,
-    createdAt: existing.created_at,
-    updatedAt: ts,
-  };
+  const updated = database.prepare('SELECT * FROM candidate_roadmaps WHERE id = ?').get(existing.id) as unknown as RoadmapRow;
+  return mapRoadmapRow(updated);
 }
 
 export interface InterviewPrepPack {
@@ -248,7 +355,11 @@ export interface InterviewPrepPack {
   source: 'deterministic';
 }
 
-export function buildInterviewPrep(candidate: Candidate, job: Job | null): InterviewPrepPack {
+export function buildInterviewPrep(
+  candidate: Candidate,
+  job: Job | null,
+  skillProofSubmissions: SkillProofSubmission[] = [],
+): InterviewPrepPack {
   const roleTitle = job?.title ?? candidate.title ?? 'Software / Business Role';
   const focusSkills = job
     ? [...new Set([...job.requiredSkills, ...job.preferredSkills])].slice(0, 5)
@@ -260,6 +371,16 @@ export function buildInterviewPrep(candidate: Candidate, job: Job | null): Inter
     focusSkill: skill,
     answerStructure: 'Context (problem & scale) -> Approach (why this design/tool) -> Edge cases & testing -> Measurable result.',
   }));
+
+  if (skillProofSubmissions.length > 0) {
+    const latestSp = skillProofSubmissions[0];
+    const chTitle = latestSp.challenge?.title?.replace(/^Sample Challenge:\s*/i, '') || 'SkillProof challenge';
+    technicalQuestions.unshift({
+      question: `In your SkillProof submission "${chTitle}", walk through the core tradeoffs you made and how you validated your solution.`,
+      focusSkill: latestSp.recordedSkillEvidence[0] || latestSp.challenge?.skills[0] || 'SkillProof Work',
+      answerStructure: 'Challenge objective -> Your design/approach -> Validation & edge cases -> Reviewer feedback or improvements.',
+    });
+  }
 
   if (missing.length > 0) {
     technicalQuestions.push({

@@ -1,6 +1,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  Award,
   BarChart3,
   BriefcaseBusiness,
   Compass,
@@ -30,6 +31,7 @@ const recruiterNav = [
   { label: 'Candidates', to: '/recruiter/candidates', icon: UsersRound },
   { label: 'Screening', to: '/recruiter/screening', icon: EyeOff },
   { label: 'Hiring Pipeline', to: '/recruiter/pipeline', icon: Kanban },
+  { label: 'SkillProof Reviews', to: '/recruiter/skillproof', icon: Award },
   { label: 'Reports', to: '/recruiter/reports', icon: BarChart3 },
   { label: 'Billing & Plans', to: '/recruiter/billing', icon: CreditCard },
   { label: 'Settings', to: '/recruiter/settings', icon: Settings2 },
@@ -42,6 +44,7 @@ const candidateNav = [
   { label: 'My Resume', to: '/candidate/resume', icon: FileText },
   { label: 'Career Growth', to: '/candidate/growth', icon: GraduationCap },
   { label: 'Interview Prep', to: '/candidate/interview-prep', icon: MessageSquareText },
+  { label: 'SkillProof', to: '/candidate/skillproof', icon: Award },
   { label: 'Settings', to: '/candidate/settings', icon: Settings2 },
 ];
 

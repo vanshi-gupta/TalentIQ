@@ -222,4 +222,249 @@ describe('Unique TalentIQ Features & AI Fallbacks', () => {
     expect(prep.body.technicalQuestions.length).toBeGreaterThan(0);
     expect(prep.body.behavioralQuestions.length).toBeGreaterThan(0);
   });
+
+  it('supports Proof-of-Skill Portfolio, Evidence-Backed Match Intelligence, Career Bridge roadmaps, and Resume Impact Lab', async () => {
+    // 1. Add Proof-of-Skill Portfolio project with Docker & Power BI evidence
+    const createdProj = await candidateAgent
+      .post('/api/candidate/portfolio')
+      .send({
+        name: 'Retail BI Pipeline',
+        year: '2026',
+        description: 'Built an automated Power BI and Docker analytics pipeline for daily store sales.',
+        contributions: 'Containerized ETL runner with Docker and published Power BI dashboards.',
+        technologies: ['Docker', 'Power BI'],
+        demonstratedSkills: ['Docker', 'Power BI'],
+        githubUrl: 'https://github.com/example/retail-bi',
+        demoUrl: 'https://demo.example.com/retail-bi',
+        syncSkillsToProfile: true,
+      })
+      .expect(201);
+    const projectId = createdProj.body.project.id as string;
+    expect(createdProj.body.projects.some((p: { id: string }) => p.id === projectId)).toBe(true);
+
+    // Edit the project and verify persistence
+    const updatedProj = await candidateAgent
+      .put(`/api/candidate/portfolio/${projectId}`)
+      .send({
+        name: 'Retail BI Pipeline v2',
+        year: '2026',
+        description: 'Built an automated Power BI and Docker analytics pipeline with SQL checks.',
+        contributions: 'Designed SQL validation and Dockerized deployment.',
+        technologies: ['Docker', 'Power BI', 'SQL'],
+        demonstratedSkills: ['Docker', 'Power BI'],
+        githubUrl: 'https://github.com/example/retail-bi',
+        demoUrl: 'https://demo.example.com/retail-bi',
+        syncSkillsToProfile: true,
+      })
+      .expect(200);
+    expect(updatedProj.body.project.name).toBe('Retail BI Pipeline v2');
+
+    // Recruiter candidate detail sees the portfolio evidence
+    const candDetail = await recruiterAgent.get(`/api/candidates/${candidateRecordId}`).expect(200);
+    expect(candDetail.body.projects.some((p: { name: string }) => p.name === 'Retail BI Pipeline v2')).toBe(true);
+
+    // Evidence-Backed Match Intelligence cites the portfolio project on Junior Data Analyst
+    const candJobs = await candidateAgent.get('/api/candidate/jobs').expect(200);
+    expect(candJobs.body.candidateSummary.projects.length).toBeGreaterThan(0);
+    const analystMatch = candJobs.body.jobs.find((item: { job: { id: string } }) => item.job.id === analystJobId);
+    expect(analystMatch.match.evidence.some((e: { source: string; status: string }) =>
+      e.source.includes('Project (Retail BI Pipeline v2)') && e.status === 'confirmed',
+    )).toBe(true);
+
+    // 2. Career Bridge: documented vs needs-evidence classification & multi-roadmap persistence
+    const gapAnalysis = await candidateAgent.get(`/api/candidate/skill-gaps?jobId=${dataJobId}`).expect(200);
+    expect(Array.isArray(gapAnalysis.body.documentedSkills)).toBe(true);
+    expect(gapAnalysis.body.documentedSkills.length).toBeGreaterThan(0);
+
+    const savedMap = await candidateAgent
+      .post('/api/candidate/roadmaps')
+      .send({ jobId: dataJobId })
+      .expect(201);
+    expect(savedMap.body.roadmap.jobId).toBe(dataJobId);
+    const savedList = await candidateAgent.get('/api/candidate/roadmaps').expect(200);
+    expect(savedList.body.roadmaps.some((r: { id: string }) => r.id === savedMap.body.roadmap.id)).toBe(true);
+
+    // 3. Resume Impact Lab: analyze, edit draft, accept, and apply with explicit consent
+    const analyzed = await candidateAgent
+      .post('/api/candidate/impact-lab/analyze')
+      .send({ jobId: analystJobId })
+      .expect(200);
+    expect(analyzed.body.source).toBe('local-fallback');
+    expect(analyzed.body.drafts.length).toBeGreaterThan(0);
+
+    const firstDraft = analyzed.body.drafts[0];
+    const editedDraft = await candidateAgent
+      .patch(`/api/candidate/impact-lab/drafts/${firstDraft.id}`)
+      .send({ status: 'edited', editedText: 'Data analyst skilled in SQL, Python, Excel, Power BI, and Docker pipelines.' })
+      .expect(200);
+    expect(editedDraft.body.draft.status).toBe('edited');
+
+    const appliedDrafts = await candidateAgent
+      .post('/api/candidate/impact-lab/apply')
+      .send({ draftIds: [firstDraft.id], consentConfirmed: true })
+      .expect(200);
+    expect(appliedDrafts.body.appliedCount).toBe(1);
+
+    // Delete temporary portfolio project cleanup works cleanly
+    await candidateAgent.delete(`/api/candidate/portfolio/${projectId}`).expect(200);
+  });
+
+  it('supports Stage 1 SkillProof challenges, candidate submissions, privacy sharing, recruiter rubric review, and portfolio/evidence/interview integration', async () => {
+    // 1. Sample challenges are seeded across the 6 categories
+    const initialList = await candidateAgent.get('/api/skillproof/challenges').expect(200);
+    expect(Array.isArray(initialList.body.challenges)).toBe(true);
+    expect(initialList.body.challenges.length).toBeGreaterThanOrEqual(6);
+    expect(initialList.body.challenges.some((c: any) => c.isSample === true)).toBe(true);
+
+    // 2. Recruiter creates a custom SkillProof challenge matching frontend & validation contract
+    const createdChallengeRes = await recruiterAgent
+      .post('/api/skillproof/challenges')
+      .send({
+        title: 'Build SQL Funnel & Retention Audit',
+        category: 'Data Analysis',
+        difficulty: 'Intermediate',
+        objective: 'Analyze signup-to-offer funnel conversion, cohort retention, and Power BI dashboard KPIs.',
+        instructions: 'Write SQL queries to measure signup-to-offer funnel conversion, weekly cohort retention, and Power BI reporting views.',
+        deliverables: ['SQL query snippets', 'Key drop-off summary'],
+        skills: ['SQL', 'Data Analysis', 'Python', 'Power BI'],
+        rubric: [
+          { criterion: 'Query Accuracy', maxScore: 50, description: 'Correct joins, grouping, and funnel math.' },
+          { criterion: 'Insight Clarity', maxScore: 50, description: 'Clear diagnosis of drop-off drivers.' },
+        ],
+        deadline: '2026-12-31',
+      })
+      .expect(201);
+
+    const customChallenge = createdChallengeRes.body.challenge;
+    expect(customChallenge.title).toBe('Build SQL Funnel & Retention Audit');
+    expect(customChallenge.isSample).toBe(false);
+    expect(customChallenge.rubric).toHaveLength(2);
+
+    // Candidate cannot create recruiter challenges or list all recruiter submissions
+    await candidateAgent
+      .post('/api/skillproof/challenges')
+      .send({
+        title: 'Unauthorized Challenge',
+        category: 'Data Analysis',
+        difficulty: 'Beginner',
+        objective: 'Candidate attempt to publish a challenge should be rejected.',
+        instructions: 'Long enough instructions to pass validation schema cleanly.',
+        deliverables: ['Summary'],
+        skills: ['SQL'],
+        rubric: [{ criterion: 'Quality', maxScore: 100, description: 'Quality check.' }],
+      })
+      .expect(403);
+    await candidateAgent.get('/api/skillproof/submissions').expect(403);
+
+    // Recruiter cannot submit a candidate SkillProof entry
+    await recruiterAgent
+      .post(`/api/skillproof/challenges/${customChallenge.id}/submit`)
+      .send({ writtenResponse: 'Recruiter attempt that should be rejected by role guard.' })
+      .expect(403);
+
+    // 3. Candidate submits work privately first (sharedWithRecruiters: false)
+    const submitRes = await candidateAgent
+      .post(`/api/skillproof/challenges/${customChallenge.id}/submit`)
+      .send({
+        writtenResponse:
+          'Segmented funnel by acquisition source using SQL CTEs, Power BI cohort views, and window functions. Found 34% drop-off between screening and technical interview.',
+        submissionUrl: 'https://github.com/candidate/sql-funnel-audit',
+        sharedWithRecruiters: false,
+      })
+      .expect(201);
+
+    const submissionId = submitRes.body.submission.id;
+    expect(submitRes.body.submission.status).toBe('submitted');
+    expect(submitRes.body.submission.sharedWithRecruiters).toBe(false);
+
+    // Candidate views own submissions
+    const mySubs = await candidateAgent.get('/api/skillproof/my-submissions').expect(200);
+    expect(mySubs.body.submissions.some((s: any) => s.id === submissionId)).toBe(true);
+
+    // Recruiter cannot see private (unshared) submission
+    const hiddenCheck = await recruiterAgent.get('/api/skillproof/submissions').expect(200);
+    expect(hiddenCheck.body.submissions.some((s: any) => s.id === submissionId)).toBe(false);
+
+    // 4. Candidate enables recruiter sharing
+    const shareRes = await candidateAgent
+      .patch(`/api/skillproof/submissions/${submissionId}/sharing`)
+      .send({ sharedWithRecruiters: true })
+      .expect(200);
+    expect(shareRes.body.submission.sharedWithRecruiters).toBe(true);
+
+    const visibleCheck = await recruiterAgent.get('/api/skillproof/submissions').expect(200);
+    expect(visibleCheck.body.submissions.some((s: any) => s.id === submissionId)).toBe(true);
+
+    // 5. Recruiter generates AI/deterministic draft feedback & saves human rubric review
+    const draftRes = await recruiterAgent
+      .post(`/api/skillproof/submissions/${submissionId}/ai-draft`)
+      .send({})
+      .expect(200);
+    expect(typeof draftRes.body.draftFeedback).toBe('string');
+    expect(draftRes.body.draftFeedback.length).toBeGreaterThan(20);
+    expect(draftRes.body.disclaimer).toMatch(/human/i);
+
+    const reviewRes = await recruiterAgent
+      .patch(`/api/skillproof/submissions/${submissionId}/review`)
+      .send({
+        status: 'verified',
+        reviewerFeedback: 'Verified SQL funnel structure, accurate cohort framing, and clear drop-off analysis.',
+        recordedSkillEvidence: ['SQL', 'Power BI'],
+        rubricScores: [
+          {
+            criterionId: customChallenge.rubric[0].id,
+            criterion: customChallenge.rubric[0].criterion,
+            score: 46,
+            maxScore: 50,
+            comment: 'Clean CTEs and aggregations.',
+          },
+          {
+            criterionId: customChallenge.rubric[1].id,
+            criterion: customChallenge.rubric[1].criterion,
+            score: 44,
+            maxScore: 50,
+            comment: 'Clear executive summary.',
+          },
+        ],
+      })
+      .expect(200);
+
+    expect(reviewRes.body.submission.status).toBe('verified');
+    expect(reviewRes.body.submission.totalScore).toBe(90);
+    expect(reviewRes.body.submission.recordedSkillEvidence).toContain('SQL');
+    expect(reviewRes.body.submission.recordedSkillEvidence).toContain('Power BI');
+
+    // 6. Candidate promotes verified SkillProof submission to Proof-of-Skill Portfolio
+    const portfolioRes = await candidateAgent
+      .post(`/api/skillproof/submissions/${submissionId}/add-to-portfolio`)
+      .send({})
+      .expect(200);
+    expect(portfolioRes.body.submission.addedToPortfolio).toBe(true);
+    expect(
+      portfolioRes.body.candidate.projects.some((p: any) =>
+        p.name.includes('SkillProof: Build SQL Funnel & Retention Audit'),
+      ),
+    ).toBe(true);
+
+    // 7. Integration checks: Recruiter CandidateDetail, Evidence-Backed Match Intelligence, Interview Prep
+    const detailRes = await recruiterAgent.get(`/api/candidates/${candidateRecordId}`).expect(200);
+    expect(Array.isArray(detailRes.body.skillProofSubmissions)).toBe(true);
+    expect(detailRes.body.skillProofSubmissions.some((s: any) => s.id === submissionId)).toBe(true);
+
+    const jobsRes = await candidateAgent.get('/api/candidate/jobs').expect(200);
+    const matchedJob = jobsRes.body.jobs.find((entry: any) => entry.job.id === analystJobId);
+    expect(matchedJob).toBeDefined();
+    expect(
+      matchedJob.match.evidence.some((e: any) => String(e.source).startsWith('SkillProof Portfolio (')),
+    ).toBe(true);
+
+    const prepRes = await candidateAgent
+      .get(`/api/candidate/interview-prep?jobId=${analystJobId}`)
+      .expect(200);
+    expect(
+      prepRes.body.technicalQuestions.some((q: any) =>
+        String(q.question).includes('Build SQL Funnel & Retention Audit'),
+      ),
+    ).toBe(true);
+  });
 });

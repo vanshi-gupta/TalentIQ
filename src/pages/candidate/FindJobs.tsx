@@ -14,6 +14,7 @@ import { api, ApiError } from '../../services/api';
 import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/PageHeader';
+import { MatchBreakdown } from '../../components/MatchBreakdown';
 import { Modal } from '../../components/ui/Modal';
 import { Badge, Button, Card, Field, inputClass, ScoreBadge, textareaClass } from '../../components/ui/primitives';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/states';
@@ -42,11 +43,13 @@ export default function FindJobs() {
   const recsApi = useApi(() => api.candidate.recommendations(), []);
 
   const [detailTarget, setDetailTarget] = useState<{ job: Job; match: MatchResult; saved: boolean; applicationStage: string | null } | null>(null);
+  const [detailTab, setDetailTab] = useState<'evidence' | 'details'>('evidence');
   const [coverNote, setCoverNote] = useState('');
   const [applying, setApplying] = useState(false);
   const [altModal, setAltModal] = useState<{ recommendations: AlternativeJobRecommendation[]; skillSuggestions: Array<{ missingSkill: string; projectIdea: string; demonstrationTip: string }> } | null>(null);
 
   const items = jobsApi.data?.jobs ?? [];
+  const candidateSummary = jobsApi.data?.candidateSummary;
   const recommendations = recsApi.data?.recommendations ?? [];
   const skillSuggestions = recsApi.data?.skillSuggestions ?? [];
 
@@ -183,9 +186,16 @@ export default function FindJobs() {
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-lavender-100 pt-3">
-                <div className="flex gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => setDetailTarget({ job, match, saved, applicationStage })}>
-                    View Job
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setDetailTab('evidence');
+                      setDetailTarget({ job, match, saved, applicationStage });
+                    }}
+                  >
+                    View Evidence
                   </Button>
                   <Button
                     size="sm"
@@ -199,7 +209,13 @@ export default function FindJobs() {
                 {applicationStage ? (
                   <Badge variant="success"><CheckCircle2 className="h-3 w-3" /> Applied ({applicationStage})</Badge>
                 ) : (
-                  <Button size="sm" onClick={() => setDetailTarget({ job, match, saved, applicationStage })}>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setDetailTab('details');
+                      setDetailTarget({ job, match, saved, applicationStage });
+                    }}
+                  >
                     Apply Now
                   </Button>
                 )}
@@ -282,13 +298,13 @@ export default function FindJobs() {
         )}
       </Card>
 
-      {/* Job Detail & Apply Modal */}
+      {/* Job Detail, Evidence-Backed Match Intelligence & Apply Modal */}
       <Modal
         open={Boolean(detailTarget)}
         onClose={() => setDetailTarget(null)}
         title={detailTarget?.job.title ?? 'Job Details'}
         description={detailTarget ? `${detailTarget.job.company} · ${detailTarget.job.location} · ${formatSalaryRangeInr(detailTarget.job.salaryMinInr, detailTarget.job.salaryMaxInr)}` : undefined}
-        size="lg"
+        size="xl"
         footer={
           detailTarget && (
             <div className="flex justify-end gap-2">
@@ -302,31 +318,47 @@ export default function FindJobs() {
       >
         {detailTarget && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between rounded-2xl border border-lavender-200 bg-ivory p-4">
-              <div>
-                <p className="text-xs font-semibold text-plum-700">Your Deterministic Match DNA</p>
-                <p className="text-xs text-plum-600">{detailTarget.match.explanation.summary}</p>
-              </div>
-              <ScoreBadge score={detailTarget.match.overallScore} />
+            <div className="flex gap-2 border-b border-lavender-100 pb-3">
+              <Button
+                size="sm"
+                variant={detailTab === 'evidence' ? 'primary' : 'secondary'}
+                onClick={() => setDetailTab('evidence')}
+              >
+                Evidence & Match DNA ({Math.round(detailTarget.match.overallScore)}%)
+              </Button>
+              <Button
+                size="sm"
+                variant={detailTab === 'details' ? 'primary' : 'secondary'}
+                onClick={() => setDetailTab('details')}
+              >
+                Job Description & Apply
+              </Button>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-[#A8DFCA] bg-mint-100/45 p-3">
-                <p className="text-xs font-bold text-mint-700">Matched Skills</p>
-                <p className="mt-1 text-xs text-plum-900">{detailTarget.match.matchedSkills.join(', ') || 'None yet'}</p>
-              </div>
-              <div className="rounded-xl border border-[#F7BCAA] bg-peach-100/45 p-3">
-                <p className="text-xs font-bold text-peach-700">Missing / Growth Skills</p>
-                <p className="mt-1 text-xs text-plum-900">{detailTarget.match.missingSkills.join(', ') || 'None'}</p>
-              </div>
-            </div>
+            {detailTab === 'evidence' ? (
+              <MatchBreakdown
+                match={detailTarget.match}
+                job={detailTarget.job}
+                candidate={candidateSummary}
+              />
+            ) : (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between rounded-2xl border border-lavender-200 bg-ivory p-4">
+                  <div>
+                    <p className="text-xs font-semibold text-plum-700">Your Deterministic Match DNA</p>
+                    <p className="text-xs text-plum-600">{detailTarget.match.explanation.summary}</p>
+                  </div>
+                  <ScoreBadge score={detailTarget.match.overallScore} />
+                </div>
 
-            <p className="whitespace-pre-wrap text-sm leading-6 text-plum-900">{detailTarget.job.description}</p>
+                <p className="whitespace-pre-wrap text-sm leading-6 text-plum-900">{detailTarget.job.description}</p>
 
-            {!detailTarget.applicationStage && (
-              <Field label="Optional note to recruiter">
-                <textarea className={textareaClass} rows={3} value={coverNote} onChange={(e) => setCoverNote(e.target.value)} placeholder="Highlight a relevant project or availability…" />
-              </Field>
+                {!detailTarget.applicationStage && (
+                  <Field label="Optional note to recruiter">
+                    <textarea className={textareaClass} rows={3} value={coverNote} onChange={(e) => setCoverNote(e.target.value)} placeholder="Highlight a relevant project or availability…" />
+                  </Field>
+                )}
+              </div>
             )}
           </div>
         )}

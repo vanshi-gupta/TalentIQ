@@ -8,14 +8,33 @@ import { asyncHandler, AppError } from '../middleware/errorHandler.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { ensureCandidateProfileForUser } from '../services/authService.js';
 import { recommendAlternativeJobs } from '../services/alternativeJobsService.js';
-import { analyzeSkillGaps, buildInterviewPrep, getOrGenerateRoadmap, toggleRoadmapMilestone } from '../services/careerService.js';
+import {
+  analyzeSkillGaps,
+  buildInterviewPrep,
+  createOrSaveRoadmap,
+  deleteSavedRoadmap,
+  getOrGenerateRoadmap,
+  listSavedRoadmaps,
+  toggleRoadmapMilestone,
+} from '../services/careerService.js';
 import { analyzeResumeIntegrity } from '../services/integrityRadarService.js';
 import { calculateMatch } from '../services/matchingEngine.js';
 import { findJob, persistMatch, requireCandidate } from '../services/matchService.js';
+import { analyzeResumeImpact, applyImpactDrafts, listImpactDrafts, updateImpactDraft } from '../services/resumeImpactService.js';
+import { listCandidateSubmissions } from '../services/skillProofService.js';
 import { extractResumeText, fileTypeFromName, parseResume, safeOriginalName, validateFileMagic } from '../services/resumeParser.js';
 import { canonicalSkill, dedupeSkills } from '../services/skills.js';
-import { applyJobSchema, roadmapToggleSchema, updateCandidateSchema } from '../validation.js';
-import type { Candidate, Job, PipelineStage } from '../types.js';
+import {
+  applyJobSchema,
+  impactAnalyzeSchema,
+  impactApplySchema,
+  impactDraftUpdateSchema,
+  portfolioProjectSchema,
+  roadmapToggleSchema,
+  saveRoadmapSchema,
+  updateCandidateSchema,
+} from '../validation.js';
+import type { Candidate, Job, PipelineStage, ProjectEntry } from '../types.js';
 
 const router = Router();
 router.use(requireAuth, requireRole('candidate'));
@@ -353,7 +372,21 @@ router.get(
       };
     });
 
-    res.json({ jobs: enriched, total: enriched.length });
+    res.json({
+      jobs: enriched,
+      total: enriched.length,
+      candidateSummary: {
+        id: candidate.id,
+        name: candidate.name,
+        title: candidate.title,
+        location: candidate.location,
+        yearsExperience: candidate.yearsExperience,
+        skills: candidate.skills,
+        education: candidate.education,
+        experience: candidate.experience,
+        projects: candidate.projects ?? [],
+      },
+    });
   }),
 );
 
@@ -543,8 +576,214 @@ router.patch(
   '/roadmap/milestone',
   asyncHandler(async (req, res) => {
     const input = roadmapToggleSchema.parse(req.body);
-    const roadmap = toggleRoadmapMilestone(req.user!.id, input.milestoneId, input.completed);
+    const roadmap = toggleRoadmapMilestone(req.user!.id, input.milestoneId, input.completed, input.roadmapId);
     res.json({ roadmap });
+  }),
+);
+
+router.get(
+  '/roadmaps',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    let roadmaps = listSavedRoadmaps(req.user!.id);
+    if (roadmaps.length === 0) {
+      roadmaps = [getOrGenerateRoadmap(req.user!.id, candidate, activeJobsList())];
+    }
+    res.json({ roadmaps });
+  }),
+);
+
+router.post(
+  '/roadmaps',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    const input = saveRoadmapSchema.parse(req.body);
+    const roadmap = createOrSaveRoadmap(req.user!.id, candidate, activeJobsList(), input);
+    res.status(201).json({ roadmap, roadmaps: listSavedRoadmaps(req.user!.id) });
+  }),
+);
+
+router.delete(
+  '/roadmaps/:id',
+  asyncHandler(async (req, res) => {
+    const deleted = deleteSavedRoadmap(req.user!.id, req.params.id);
+    if (!deleted) throw new AppError(404, 'ROADMAP_NOT_FOUND', 'Saved roadmap not found.');
+    res.json({ ok: true, roadmaps: listSavedRoadmaps(req.user!.id) });
+  }),
+);
+
+// ── Proof-of-Skill Portfolio ──────────────────────────
+function ensureProjectIds(projects: ProjectEntry[]): ProjectEntry[] {
+  return projects.map((proj, index) => ({
+    ...proj,
+    id: proj.id || `proj-${index + 1}-${Buffer.from(proj.name).toString('hex').slice(0, 6)}`,
+  }));
+}
+
+function persistPortfolioProjects(
+  candidate: Candidate,
+  nextProjects: ProjectEntry[],
+  extraSkills: string[] = [],
+): Candidate {
+  const ts = nowIso();
+  const normalizedProjects = ensureProjectIds(nextProjects);
+  const links = [...new Set(
+    normalizedProjects
+      .flatMap((p) => [p.githubUrl, p.demoUrl, p.url])
+      .filter((u): u is string => Boolean(u && u.trim())),
+  )];
+  const nextSkills = extraSkills.length
+    ? dedupeSkills([...candidate.skills, ...extraSkills.map((s) => canonicalSkill(s))])
+    : candidate.skills;
+
+  getDb()
+    .prepare('UPDATE candidates SET projects = ?, portfolio_links = ?, skills = ?, updated_at = ? WHERE id = ?')
+    .run(JSON.stringify(normalizedProjects), JSON.stringify(links), JSON.stringify(nextSkills), ts, candidate.id);
+
+  return requireCandidate(candidate.id, true);
+}
+
+router.get(
+  '/portfolio',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    const projects = ensureProjectIds(candidate.projects ?? []);
+    res.json({
+      projects,
+      portfolioLinks: candidate.portfolioLinks ?? [],
+      skills: candidate.skills,
+    });
+  }),
+);
+
+router.post(
+  '/portfolio',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    const input = portfolioProjectSchema.parse(req.body);
+    const ts = nowIso();
+    const entry: ProjectEntry = {
+      id: newId(),
+      name: input.name,
+      description: input.description,
+      technologies: dedupeSkills(input.technologies.map((s) => canonicalSkill(s))),
+      demonstratedSkills: dedupeSkills(input.demonstratedSkills.map((s) => canonicalSkill(s))),
+      contributions: input.contributions,
+      githubUrl: input.githubUrl,
+      demoUrl: input.demoUrl,
+      url: input.demoUrl || input.githubUrl || '',
+      year: input.year,
+      updatedAt: ts,
+    };
+    const existing = ensureProjectIds(candidate.projects ?? []);
+    const skillsToSync = input.syncSkillsToProfile
+      ? [...entry.demonstratedSkills!, ...entry.technologies!]
+      : [];
+    const updated = persistPortfolioProjects(candidate, [entry, ...existing], skillsToSync);
+    logActivity('portfolio_updated', `${updated.name} added Proof-of-Skill project "${entry.name}".`, {
+      candidateId: updated.id,
+    });
+    res.status(201).json({
+      project: entry,
+      projects: updated.projects ?? [],
+      candidate: updated,
+    });
+  }),
+);
+
+router.put(
+  '/portfolio/:projectId',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    const input = portfolioProjectSchema.parse(req.body);
+    const existing = ensureProjectIds(candidate.projects ?? []);
+    const idx = existing.findIndex((p) => p.id === req.params.projectId);
+    if (idx === -1) throw new AppError(404, 'PROJECT_NOT_FOUND', 'Portfolio project not found.');
+
+    const updatedEntry: ProjectEntry = {
+      ...existing[idx],
+      name: input.name,
+      description: input.description,
+      technologies: dedupeSkills(input.technologies.map((s) => canonicalSkill(s))),
+      demonstratedSkills: dedupeSkills(input.demonstratedSkills.map((s) => canonicalSkill(s))),
+      contributions: input.contributions,
+      githubUrl: input.githubUrl,
+      demoUrl: input.demoUrl,
+      url: input.demoUrl || input.githubUrl || existing[idx].url || '',
+      year: input.year,
+      updatedAt: nowIso(),
+    };
+    const next = existing.map((p, i) => (i === idx ? updatedEntry : p));
+    const skillsToSync = input.syncSkillsToProfile
+      ? [...updatedEntry.demonstratedSkills!, ...updatedEntry.technologies!]
+      : [];
+    const updated = persistPortfolioProjects(candidate, next, skillsToSync);
+    res.json({
+      project: updatedEntry,
+      projects: updated.projects ?? [],
+      candidate: updated,
+    });
+  }),
+);
+
+router.delete(
+  '/portfolio/:projectId',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    const existing = ensureProjectIds(candidate.projects ?? []);
+    const next = existing.filter((p) => p.id !== req.params.projectId);
+    if (next.length === existing.length) {
+      throw new AppError(404, 'PROJECT_NOT_FOUND', 'Portfolio project not found.');
+    }
+    const updated = persistPortfolioProjects(candidate, next);
+    res.json({ projects: updated.projects ?? [], candidate: updated });
+  }),
+);
+
+// ── Resume Impact Lab ─────────────────────────────────
+router.get(
+  '/impact-lab/drafts',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    res.json({ drafts: listImpactDrafts(candidate.id) });
+  }),
+);
+
+router.post(
+  '/impact-lab/analyze',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    const { jobId } = impactAnalyzeSchema.parse(req.body ?? {});
+    const job = jobId ? findJob(jobId) : null;
+    if (jobId && !job) throw new AppError(404, 'JOB_NOT_FOUND', 'Selected job was not found.');
+    const result = await analyzeResumeImpact(candidate, req.user!.id, job);
+    res.json(result);
+  }),
+);
+
+router.patch(
+  '/impact-lab/drafts/:id',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    const input = impactDraftUpdateSchema.parse(req.body);
+    const draft = updateImpactDraft(candidate.id, req.params.id, input);
+    res.json({ draft });
+  }),
+);
+
+router.post(
+  '/impact-lab/apply',
+  asyncHandler(async (req, res) => {
+    const candidate = loadMyCandidate(req.user!.id, req.user!);
+    const input = impactApplySchema.parse(req.body);
+    const result = applyImpactDrafts(candidate, input.draftIds);
+    const updated = requireCandidate(candidate.id, true);
+    res.json({
+      appliedCount: result.appliedCount,
+      drafts: result.drafts,
+      candidate: updated,
+      integrityReport: analyzeResumeIntegrity(updated),
+    });
   }),
 );
 
@@ -554,7 +793,8 @@ router.get(
     const candidate = loadMyCandidate(req.user!.id, req.user!);
     const jobId = typeof req.query.jobId === 'string' ? req.query.jobId.trim() : '';
     const job = jobId ? findJob(jobId) : activeJobsList()[0] ?? null;
-    res.json(buildInterviewPrep(candidate, job));
+    const submissions = listCandidateSubmissions(candidate.id);
+    res.json(buildInterviewPrep(candidate, job, submissions));
   }),
 );
 

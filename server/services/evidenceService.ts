@@ -63,16 +63,29 @@ export function buildMatchEvidence(params: {
       continue;
     }
 
-    const projMatch = (candidate.projects ?? []).find((proj) =>
-      findSentenceWithAny(`${proj.name} ${proj.description ?? ''} ${(proj.technologies ?? []).join(' ')}`, aliases),
-    );
+    const projMatch = (candidate.projects ?? []).find((proj) => {
+      const projText = [
+        proj.name,
+        proj.description ?? '',
+        proj.contributions ?? '',
+        ...(proj.technologies ?? []),
+        ...(proj.demonstratedSkills ?? []),
+      ].join(' ');
+      return Boolean(findSentenceWithAny(projText, aliases));
+    });
     if (projMatch) {
+      const detail =
+        projMatch.contributions?.trim() ||
+        projMatch.description?.trim() ||
+        `Demonstrated using ${[...(projMatch.demonstratedSkills ?? []), ...(projMatch.technologies ?? [])].join(', ')}`;
       evidence.push({
         claim: `Skill: ${skill}`,
         category: 'project',
         status: 'confirmed',
-        source: `Project (${projMatch.name})`,
-        excerpt: projMatch.description?.slice(0, 200) || `Used ${(projMatch.technologies ?? []).join(', ')}`,
+        source: projMatch.name.startsWith('SkillProof:')
+          ? `SkillProof Portfolio (${projMatch.name.replace(/^SkillProof:\s*/i, '')})`
+          : `Project (${projMatch.name})`,
+        excerpt: detail.slice(0, 220),
       });
       continue;
     }

@@ -117,6 +117,9 @@ export function buildBlindCandidateProfile(params: {
     projects: (candidate.projects ?? []).map((p) => ({
       ...p,
       url: undefined,
+      githubUrl: undefined,
+      demoUrl: undefined,
+      contributions: redactTextForBlindReview(p.contributions, candidate) ?? undefined,
       description: redactTextForBlindReview(p.description, candidate) ?? undefined,
     })),
     certifications: candidate.certifications ?? [],

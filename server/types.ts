@@ -28,11 +28,17 @@ export interface ExperienceEntry {
 }
 
 export interface ProjectEntry {
+  id?: string;
   name: string;
   description?: string;
   technologies?: string[];
+  demonstratedSkills?: string[];
+  contributions?: string;
+  githubUrl?: string;
+  demoUrl?: string;
   url?: string;
   year?: string;
+  updatedAt?: string;
 }
 
 export interface CertificationEntry {
@@ -318,10 +324,104 @@ export interface RoadmapMilestone {
 export interface CandidateRoadmap {
   id: string;
   userId: string;
+  jobId?: string | null;
   targetRole: string;
   milestones: RoadmapMilestone[];
+  source?: 'gemini' | 'deterministic';
   createdAt: string;
   updatedAt: string;
+}
+
+export type ImpactDraftStatus = 'pending' | 'accepted' | 'rejected' | 'edited' | 'applied';
+
+export interface ResumeImpactDraft {
+  id: string;
+  candidateId: string;
+  userId: string;
+  jobId: string | null;
+  section: 'summary' | 'experience' | 'project';
+  targetIndex: number | null;
+  targetLabel: string;
+  originalText: string;
+  issueType: string;
+  issueSummary: string;
+  suggestedText: string;
+  editedText: string | null;
+  status: ImpactDraftStatus;
+  source: 'gemini' | 'local-fallback';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SkillProofDifficulty = 'Beginner' | 'Intermediate' | 'Advanced';
+export type SkillProofSubmissionStatus = 'submitted' | 'under_review' | 'reviewed' | 'needs_revision' | 'verified';
+
+export interface SkillProofRubricCriterion {
+  id: string;
+  criterion: string;
+  maxScore: number;
+  description: string;
+}
+
+export interface SkillProofRubricScore {
+  criterionId: string;
+  criterion: string;
+  score: number;
+  maxScore: number;
+  comment?: string;
+}
+
+export interface SkillProofChallenge {
+  id: string;
+  title: string;
+  category: string;
+  difficulty: SkillProofDifficulty;
+  skills: string[];
+  objective: string;
+  instructions: string;
+  deliverables: string[];
+  rubric: SkillProofRubricCriterion[];
+  deadline: string | null;
+  isSample: boolean;
+  createdByUserId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  mySubmission?: SkillProofSubmission | null;
+}
+
+export interface SkillProofSubmission {
+  id: string;
+  challengeId: string;
+  candidateId: string;
+  userId: string;
+  writtenResponse: string;
+  submissionUrl: string | null;
+  repoUrl: string | null;
+  attachmentName: string | null;
+  attachmentSize: number;
+  status: SkillProofSubmissionStatus;
+  rubricScores: SkillProofRubricScore[];
+  totalScore: number | null;
+  reviewerUserId: string | null;
+  reviewerName?: string | null;
+  reviewerFeedback: string | null;
+  aiDraftFeedback?: string | null;
+  recordedSkillEvidence: string[];
+  sharedWithRecruiters: boolean;
+  addedToPortfolio: boolean;
+  portfolioProjectId: string | null;
+  isSample: boolean;
+  createdAt: string;
+  updatedAt: string;
+  reviewedAt: string | null;
+  challenge?: SkillProofChallenge;
+  candidate?: {
+    id: string;
+    name: string;
+    title: string | null;
+    email: string | null;
+    skills: string[];
+  };
 }
 
 export interface SubscriptionPlan {

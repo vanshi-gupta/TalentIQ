@@ -23,12 +23,38 @@ const experienceSchema = z.object({
   description: z.string().trim().max(1200).optional().default(''),
 });
 
+const optionalSafeUrl = z
+  .string()
+  .trim()
+  .max(300)
+  .refine((val) => !val || /^https?:\/\//i.test(val), 'URL must start with http:// or https://')
+  .optional()
+  .default('');
+
 const projectSchema = z.object({
+  id: z.string().trim().max(100).optional(),
   name: z.string().trim().min(1, 'Project name is required.').max(160),
   description: z.string().trim().max(1200).optional().default(''),
   technologies: z.array(z.string().trim().min(1).max(60)).max(20).optional().default([]),
+  demonstratedSkills: z.array(z.string().trim().min(1).max(60)).max(20).optional().default([]),
+  contributions: z.string().trim().max(1200).optional().default(''),
+  githubUrl: optionalSafeUrl,
+  demoUrl: optionalSafeUrl,
   url: z.string().trim().max(300).optional().default(''),
   year: z.string().trim().max(20).optional().default(''),
+  updatedAt: z.string().trim().max(60).optional(),
+});
+
+export const portfolioProjectSchema = z.object({
+  name: z.string().trim().min(2, 'Project name is required.').max(160),
+  description: z.string().trim().min(10, 'Add a brief project description (at least 10 characters).').max(1200),
+  technologies: z.array(z.string().trim().min(1).max(60)).max(20).optional().default([]),
+  demonstratedSkills: z.array(z.string().trim().min(1).max(60)).max(20).optional().default([]),
+  contributions: z.string().trim().max(1200).optional().default(''),
+  githubUrl: optionalSafeUrl,
+  demoUrl: optionalSafeUrl,
+  year: z.string().trim().max(20).optional().default(''),
+  syncSkillsToProfile: z.boolean().optional().default(true),
 });
 
 const certificationSchema = z.object({
@@ -204,6 +230,86 @@ export const paymentFailureSchema = z.object({
 });
 
 export const roadmapToggleSchema = z.object({
+  roadmapId: z.string().trim().min(1).max(100).optional(),
   milestoneId: z.string().trim().min(1).max(100),
   completed: z.boolean(),
+});
+
+export const saveRoadmapSchema = z.object({
+  jobId: z.string().trim().min(1).max(100).optional(),
+  targetRole: z.string().trim().min(2, 'Enter a target role.').max(140).optional(),
+}).refine((v) => Boolean(v.jobId || v.targetRole), { message: 'Provide a target role or select a job.' });
+
+export const impactAnalyzeSchema = z.object({
+  jobId: z.string().trim().min(1).max(100).optional(),
+});
+
+export const impactDraftUpdateSchema = z.object({
+  status: z.enum(['pending', 'accepted', 'rejected', 'edited']),
+  editedText: z.string().trim().min(5, 'Draft text must be at least 5 characters.').max(2000).optional(),
+});
+
+export const impactApplySchema = z.object({
+  draftIds: z.array(z.string().trim().min(1).max(100)).min(1, 'Select at least one accepted or edited suggestion.'),
+  consentConfirmed: z.literal(true, { errorMap: () => ({ message: 'Explicit consent is required before applying edits.' }) }),
+});
+
+export const SKILLPROOF_CATEGORIES = [
+  'Programming and Software Development',
+  'Data Analysis',
+  'Electrical Engineering',
+  'Business and Management',
+  'HR and Recruitment',
+  'Communication and Problem Solving',
+] as const;
+
+export const createSkillProofChallengeSchema = z.object({
+  title: z.string().trim().min(3, 'Challenge title is required.').max(160),
+  category: z.enum(SKILLPROOF_CATEGORIES),
+  difficulty: z.enum(['Beginner', 'Intermediate', 'Advanced']),
+  skills: z.array(z.string().trim().min(1).max(60)).min(1, 'Add at least one target skill.').max(15),
+  objective: z.string().trim().min(10, 'Provide a challenge objective.').max(1000),
+  instructions: z.string().trim().min(20, 'Provide clear instructions.').max(5000),
+  deliverables: z.array(z.string().trim().min(2).max(300)).min(1, 'List at least one deliverable.').max(10),
+  rubric: z
+    .array(
+      z.object({
+        id: z.string().trim().max(80).optional(),
+        criterion: z.string().trim().min(2).max(120),
+        maxScore: z.number().int().min(1).max(100),
+        description: z.string().trim().min(2).max(400),
+      }),
+    )
+    .min(1, 'Add at least one rubric criterion.')
+    .max(8),
+  deadline: z.string().trim().max(40).nullable().optional(),
+});
+
+export const submitSkillProofSchema = z.object({
+  writtenResponse: z.string().trim().min(20, 'Provide a detailed response explaining your approach (min 20 characters).').max(12_000),
+  submissionUrl: optionalSafeUrl,
+  repoUrl: optionalSafeUrl,
+  sharedWithRecruiters: z.union([z.boolean(), z.literal('true'), z.literal('false')]).optional().default(true),
+});
+
+export const reviewSkillProofSchema = z.object({
+  status: z.enum(['under_review', 'reviewed', 'needs_revision', 'verified']),
+  reviewerFeedback: z.string().trim().min(5, 'Provide constructive review feedback.').max(4000),
+  rubricScores: z
+    .array(
+      z.object({
+        criterionId: z.string().trim().min(1).max(80),
+        criterion: z.string().trim().min(1).max(120),
+        score: z.number().min(0).max(100),
+        maxScore: z.number().min(1).max(100),
+        comment: z.string().trim().max(400).optional(),
+      }),
+    )
+    .optional()
+    .default([]),
+  recordedSkillEvidence: z.array(z.string().trim().min(1).max(60)).max(15).optional().default([]),
+});
+
+export const toggleSkillProofShareSchema = z.object({
+  sharedWithRecruiters: z.boolean(),
 });

@@ -20,8 +20,14 @@ import type {
   PaymentOrder,
   PaymentTransaction,
   PipelineStage,
+  ProjectEntry,
   RecruiterSubscription,
+  ResumeImpactDraft,
   ResumeRecord,
+  SkillProofChallenge,
+  SkillProofRubricScore,
+  SkillProofSubmission,
+  SkillProofSubmissionStatus,
   StoredMatch,
   SubscriptionPlan,
   UploadResult,
@@ -230,9 +236,11 @@ export const api = {
     },
     integrity: () => request<IntegrityReport>('/api/candidate/integrity'),
     jobs: (params?: { search?: string; location?: string; employmentType?: string; minSalary?: number; maxExperience?: number }) =>
-      request<{ jobs: Array<{ job: Job; match: MatchResult; saved: boolean; applicationStage: PipelineStage | null }>; total: number }>(
-        '/api/candidate/jobs' + queryString(params),
-      ),
+      request<{
+        jobs: Array<{ job: Job; match: MatchResult; saved: boolean; applicationStage: PipelineStage | null }>;
+        total: number;
+        candidateSummary?: Pick<Candidate, 'id' | 'name' | 'title' | 'location' | 'yearsExperience' | 'skills' | 'education' | 'experience' | 'projects'>;
+      }>('/api/candidate/jobs' + queryString(params)),
     recommendations: (excludeJobId?: string) =>
       request<{ recommendations: AlternativeJobRecommendation[]; skillSuggestions: Array<{ missingSkill: string; projectIdea: string; demonstrationTip: string }> }>(
         '/api/candidate/recommendations' + queryString({ excludeJobId }),
@@ -250,6 +258,8 @@ export const api = {
       request<{
         targetJob: Job | null;
         matchedSkills: string[];
+        documentedSkills?: Array<{ skill: string; source: string; excerpt: string }>;
+        needsMoreEvidence?: string[];
         gaps: Array<{
           skill: string;
           priority: 'required' | 'preferred';
@@ -262,11 +272,76 @@ export const api = {
         }>;
       }>('/api/candidate/skill-gaps' + queryString({ jobId })),
     roadmap: (targetRole?: string) => request<{ roadmap: CandidateRoadmap }>('/api/candidate/roadmap' + queryString({ targetRole })),
-    toggleMilestone: (milestoneId: string, completed: boolean) =>
+    roadmaps: () => request<{ roadmaps: CandidateRoadmap[] }>('/api/candidate/roadmaps'),
+    saveRoadmap: (body: { jobId?: string; targetRole?: string }) =>
+      request<{ roadmap: CandidateRoadmap; roadmaps: CandidateRoadmap[] }>('/api/candidate/roadmaps', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    deleteRoadmap: (id: string) =>
+      request<{ ok: boolean; roadmaps: CandidateRoadmap[] }>(`/api/candidate/roadmaps/${id}`, { method: 'DELETE' }),
+    toggleMilestone: (milestoneId: string, completed: boolean, roadmapId?: string) =>
       request<{ roadmap: CandidateRoadmap }>('/api/candidate/roadmap/milestone', {
         method: 'PATCH',
-        body: JSON.stringify({ milestoneId, completed }),
+        body: JSON.stringify({ milestoneId, completed, ...(roadmapId ? { roadmapId } : {}) }),
       }),
+    portfolio: () => request<{ projects: ProjectEntry[]; portfolioLinks: string[]; skills: string[] }>('/api/candidate/portfolio'),
+    addPortfolioProject: (body: {
+      name: string;
+      description: string;
+      technologies: string[];
+      demonstratedSkills: string[];
+      contributions: string;
+      githubUrl?: string;
+      demoUrl?: string;
+      year?: string;
+      syncSkillsToProfile?: boolean;
+    }) =>
+      request<{ project: ProjectEntry; projects: ProjectEntry[]; candidate: Candidate }>('/api/candidate/portfolio', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    updatePortfolioProject: (
+      projectId: string,
+      body: {
+        name: string;
+        description: string;
+        technologies: string[];
+        demonstratedSkills: string[];
+        contributions: string;
+        githubUrl?: string;
+        demoUrl?: string;
+        year?: string;
+        syncSkillsToProfile?: boolean;
+      },
+    ) =>
+      request<{ project: ProjectEntry; projects: ProjectEntry[]; candidate: Candidate }>(`/api/candidate/portfolio/${projectId}`, {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      }),
+    deletePortfolioProject: (projectId: string) =>
+      request<{ projects: ProjectEntry[]; candidate: Candidate }>(`/api/candidate/portfolio/${projectId}`, {
+        method: 'DELETE',
+      }),
+    impactDrafts: () => request<{ drafts: ResumeImpactDraft[] }>('/api/candidate/impact-lab/drafts'),
+    analyzeImpact: (jobId?: string) =>
+      request<{ drafts: ResumeImpactDraft[]; source: 'gemini' | 'local-fallback'; notice: string }>('/api/candidate/impact-lab/analyze', {
+        method: 'POST',
+        body: JSON.stringify(jobId ? { jobId } : {}),
+      }),
+    updateImpactDraft: (id: string, body: { status: 'pending' | 'accepted' | 'rejected' | 'edited'; editedText?: string }) =>
+      request<{ draft: ResumeImpactDraft }>(`/api/candidate/impact-lab/drafts/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
+    applyImpactDrafts: (draftIds: string[]) =>
+      request<{ appliedCount: number; drafts: ResumeImpactDraft[]; candidate: Candidate; integrityReport: IntegrityReport }>(
+        '/api/candidate/impact-lab/apply',
+        {
+          method: 'POST',
+          body: JSON.stringify({ draftIds, consentConfirmed: true }),
+        },
+      ),
     interviewPrep: (jobId?: string) =>
       request<{
         roleTitle: string;
@@ -370,5 +445,89 @@ export const api = {
       }),
     activitySummary: () => request<AiSuggestion>('/api/ai/activity-summary', { method: 'POST' }),
     test: () => request<AiSuggestion>('/api/ai/test', { method: 'POST' }),
+  },
+
+  skillProof: {
+    challenges: (params?: { category?: string; difficulty?: string; search?: string }) =>
+      request<{ challenges: SkillProofChallenge[] }>('/api/skillproof/challenges' + queryString(params)),
+    createChallenge: (body: {
+      title: string;
+      category: string;
+      difficulty: 'Beginner' | 'Intermediate' | 'Advanced';
+      skills: string[];
+      objective: string;
+      instructions: string;
+      deliverables: string[];
+      rubric: Array<{ criterion: string; maxScore: number; description: string }>;
+      deadline?: string | null;
+    }) =>
+      request<{ challenge: SkillProofChallenge }>('/api/skillproof/challenges', {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }),
+    submitChallenge: (
+      challengeId: string,
+      input: {
+        writtenResponse: string;
+        submissionUrl?: string;
+        repoUrl?: string;
+        sharedWithRecruiters: boolean;
+        attachment?: File | null;
+      },
+    ) => {
+      if (input.attachment) {
+        const form = new FormData();
+        form.append('writtenResponse', input.writtenResponse);
+        if (input.submissionUrl) form.append('submissionUrl', input.submissionUrl);
+        if (input.repoUrl) form.append('repoUrl', input.repoUrl);
+        form.append('sharedWithRecruiters', String(input.sharedWithRecruiters));
+        form.append('attachment', input.attachment);
+        return request<{ submission: SkillProofSubmission }>(`/api/skillproof/challenges/${challengeId}/submit`, {
+          method: 'POST',
+          body: form,
+        });
+      }
+      return request<{ submission: SkillProofSubmission }>(`/api/skillproof/challenges/${challengeId}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({
+          writtenResponse: input.writtenResponse,
+          submissionUrl: input.submissionUrl || '',
+          repoUrl: input.repoUrl || '',
+          sharedWithRecruiters: input.sharedWithRecruiters,
+        }),
+      });
+    },
+    mySubmissions: () => request<{ submissions: SkillProofSubmission[] }>('/api/skillproof/my-submissions'),
+    toggleSharing: (submissionId: string, sharedWithRecruiters: boolean) =>
+      request<{ submission: SkillProofSubmission }>(`/api/skillproof/submissions/${submissionId}/sharing`, {
+        method: 'PATCH',
+        body: JSON.stringify({ sharedWithRecruiters }),
+      }),
+    addToPortfolio: (submissionId: string) =>
+      request<{ submission: SkillProofSubmission; candidate: Candidate }>(
+        `/api/skillproof/submissions/${submissionId}/add-to-portfolio`,
+        { method: 'POST' },
+      ),
+    submissions: (params?: { status?: string; category?: string; candidateId?: string }) =>
+      request<{ submissions: SkillProofSubmission[] }>('/api/skillproof/submissions' + queryString(params)),
+    attachmentUrl: (submissionId: string) => `/api/skillproof/submissions/${submissionId}/attachment`,
+    aiDraft: (submissionId: string) =>
+      request<{ draftFeedback: string; source: 'gemini' | 'local-fallback'; disclaimer: string }>(
+        `/api/skillproof/submissions/${submissionId}/ai-draft`,
+        { method: 'POST' },
+      ),
+    reviewSubmission: (
+      submissionId: string,
+      body: {
+        status: Exclude<SkillProofSubmissionStatus, 'submitted'>;
+        reviewerFeedback: string;
+        rubricScores: SkillProofRubricScore[];
+        recordedSkillEvidence: string[];
+      },
+    ) =>
+      request<{ submission: SkillProofSubmission }>(`/api/skillproof/submissions/${submissionId}/review`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      }),
   },
 };

@@ -14,6 +14,7 @@ const Jobs = lazy(() => import('./pages/Jobs'));
 const JobDetail = lazy(() => import('./pages/JobDetail'));
 const Screening = lazy(() => import('./pages/Screening'));
 const Pipeline = lazy(() => import('./pages/Pipeline'));
+const SkillProofReviews = lazy(() => import('./pages/recruiter/SkillProofReviews'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Billing = lazy(() => import('./pages/Billing'));
 const Settings = lazy(() => import('./pages/Settings'));
@@ -24,6 +25,7 @@ const MyApplications = lazy(() => import('./pages/candidate/MyApplications'));
 const MyResume = lazy(() => import('./pages/candidate/MyResume'));
 const CareerGrowth = lazy(() => import('./pages/candidate/CareerGrowth'));
 const InterviewPrep = lazy(() => import('./pages/candidate/InterviewPrep'));
+const SkillProof = lazy(() => import('./pages/candidate/SkillProof'));
 const CandidateSettings = lazy(() => import('./pages/candidate/CandidateSettings'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 
@@ -69,6 +71,7 @@ export default function App() {
               <Route path="candidates/:id" element={<CandidateDetail />} />
               <Route path="screening" element={<Screening />} />
               <Route path="pipeline" element={<Pipeline />} />
+              <Route path="skillproof" element={<SkillProofReviews />} />
               <Route path="reports" element={<Reports />} />
               <Route path="billing" element={<Billing />} />
               <Route path="settings" element={<Settings />} />
@@ -82,6 +85,7 @@ export default function App() {
               <Route path="resume" element={<MyResume />} />
               <Route path="growth" element={<CareerGrowth />} />
               <Route path="interview-prep" element={<InterviewPrep />} />
+              <Route path="skillproof" element={<SkillProof />} />
               <Route path="settings" element={<CandidateSettings />} />
             </Route>
 
