@@ -22,6 +22,7 @@ import type {
 } from './types.js';
 import { DEFAULT_WEIGHTS } from './services/matchingEngine.js';
 import { seedDemoData } from './seed.js';
+import { ensureSampleSkillProofChallenges } from './services/skillProofService.js';
 
 let db: DatabaseSync | null = null;
 
@@ -215,13 +216,36 @@ CREATE INDEX IF NOT EXISTS idx_identity_reveals_candidate ON identity_reveals(ca
 CREATE TABLE IF NOT EXISTS candidate_roadmaps (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
+  job_id TEXT,
   target_role TEXT NOT NULL,
   milestones_json TEXT NOT NULL DEFAULT '[]',
+  source TEXT NOT NULL DEFAULT 'deterministic',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_roadmaps_user ON candidate_roadmaps(user_id);
+
+CREATE TABLE IF NOT EXISTS resume_improvement_drafts (
+  id TEXT PRIMARY KEY,
+  candidate_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  job_id TEXT,
+  section TEXT NOT NULL,
+  target_index INTEGER,
+  target_label TEXT NOT NULL,
+  original_text TEXT NOT NULL,
+  issue_type TEXT NOT NULL,
+  issue_summary TEXT NOT NULL,
+  suggested_text TEXT NOT NULL,
+  edited_text TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected', 'edited', 'applied')),
+  source TEXT NOT NULL DEFAULT 'local-fallback',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (candidate_id) REFERENCES candidates(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_impact_drafts_candidate ON resume_improvement_drafts(candidate_id, updated_at DESC);
 
 CREATE TABLE IF NOT EXISTS audit_logs (
   id TEXT PRIMARY KEY,
@@ -338,6 +362,55 @@ CREATE TABLE IF NOT EXISTS settings (
   value TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS skillproof_challenges (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL,
+  difficulty TEXT NOT NULL CHECK (difficulty IN ('Beginner', 'Intermediate', 'Advanced')),
+  skills_json TEXT NOT NULL DEFAULT '[]',
+  objective TEXT NOT NULL,
+  instructions TEXT NOT NULL,
+  deliverables_json TEXT NOT NULL DEFAULT '[]',
+  rubric_json TEXT NOT NULL DEFAULT '[]',
+  deadline TEXT,
+  is_sample INTEGER NOT NULL DEFAULT 1,
+  created_by_user_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_skillproof_challenges_cat ON skillproof_challenges(category);
+
+CREATE TABLE IF NOT EXISTS skillproof_submissions (
+  id TEXT PRIMARY KEY,
+  challenge_id TEXT NOT NULL,
+  candidate_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  written_response TEXT NOT NULL,
+  submission_url TEXT,
+  repo_url TEXT,
+  attachment_name TEXT,
+  attachment_stored_name TEXT,
+  attachment_size INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted', 'under_review', 'reviewed', 'needs_revision', 'verified')),
+  rubric_scores_json TEXT NOT NULL DEFAULT '[]',
+  total_score REAL,
+  reviewer_user_id TEXT,
+  reviewer_feedback TEXT,
+  ai_draft_feedback TEXT,
+  recorded_skill_evidence TEXT NOT NULL DEFAULT '[]',
+  shared_with_recruiters INTEGER NOT NULL DEFAULT 1,
+  added_to_portfolio INTEGER NOT NULL DEFAULT 0,
+  portfolio_project_id TEXT,
+  is_sample INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  reviewed_at TEXT,
+  FOREIGN KEY (challenge_id) REFERENCES skillproof_challenges(id) ON DELETE CASCADE,
+  FOREIGN KEY (candidate_id) REFERENCES candidates(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_skillproof_sub_candidate ON skillproof_submissions(candidate_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_skillproof_sub_status ON skillproof_submissions(status, updated_at DESC);
 `;
 
 export interface InitDatabaseOptions {
@@ -369,6 +442,7 @@ export function initDatabase(options: InitDatabaseOptions = {}): DatabaseSync {
   ensureAdditiveColumns(db);
   ensureDefaultSettings(db);
   ensureSubscriptionPlans(db);
+  ensureSampleSkillProofChallenges(db);
   const shouldSeed = options.seed ?? process.env.SEED_DEMO_DATA === 'true';
   if (shouldSeed) seedDemoData(db);
   return db;
@@ -442,6 +516,9 @@ function ensureAdditiveColumns(database: DatabaseSync): void {
   addColumnIfMissing(database, 'resumes', 'integrity_report', 'TEXT');
 
   addColumnIfMissing(database, 'matches', 'evidence', "TEXT NOT NULL DEFAULT '[]'");
+
+  addColumnIfMissing(database, 'candidate_roadmaps', 'job_id', 'TEXT');
+  addColumnIfMissing(database, 'candidate_roadmaps', 'source', "TEXT NOT NULL DEFAULT 'deterministic'");
 }
 
 function ensureDefaultSettings(database: DatabaseSync): void {

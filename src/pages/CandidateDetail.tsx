@@ -2,10 +2,15 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Award,
   CalendarDays,
+  CheckCircle2,
   Download,
+  ExternalLink,
   Eye,
   FileText,
+  FolderGit2,
+  Github,
   GraduationCap,
   Mail,
   MapPin,
@@ -233,6 +238,74 @@ export default function CandidateDetail() {
               </div>
             ) : <p className="text-xs text-plum-600">No education records detected.</p>}
           </Section>
+
+          <Section
+            title="Proof-of-Skill Portfolio"
+            description="Candidate-provided projects, contributions, and repository/demo evidence"
+            action={<Badge variant="violet">{data.projects?.length ?? 0}</Badge>}
+          >
+            {data.projects && data.projects.length > 0 ? (
+              <div className="space-y-3">
+                {data.projects.map((proj, idx) => (
+                  <div key={proj.id ?? `${proj.name}-${idx}`} className="rounded-2xl border border-lavender-100 bg-ivory p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="flex items-center gap-1.5 text-sm font-bold text-plum-950">
+                          <FolderGit2 className="h-4 w-4 text-accent" />
+                          {proj.name}
+                        </p>
+                        {proj.year && <p className="text-[11px] text-plum-600">Year: {proj.year}</p>}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {proj.githubUrl && (
+                          <a
+                            href={proj.githubUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-lavender-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-plum-900 hover:bg-lavender-50"
+                          >
+                            <Github className="h-3 w-3 text-accent" /> GitHub
+                          </a>
+                        )}
+                        {(proj.demoUrl || proj.url) && (
+                          <a
+                            href={proj.demoUrl || proj.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-lavender-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-lavender-50"
+                          >
+                            <ExternalLink className="h-3 w-3" /> Live Demo
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                    {proj.description && <p className="mt-2 text-xs leading-5 text-plum-900">{proj.description}</p>}
+                    {proj.contributions && (
+                      <p className="mt-1.5 text-xs leading-5 text-plum-700">
+                        <strong>Contributions:</strong> {proj.contributions}
+                      </p>
+                    )}
+                    {(proj.demonstratedSkills?.length || proj.technologies?.length) ? (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {(proj.demonstratedSkills ?? []).map((skill) => (
+                          <span key={`dem-${skill}`} className="rounded-full border border-[#A8DFCA] bg-mint-100 px-2.5 py-0.5 text-[10px] font-semibold text-mint-700">
+                            Skill: {skill}
+                          </span>
+                        ))}
+                        {(proj.technologies ?? []).map((tech) => (
+                          <span key={`tech-${tech}`} className="rounded-full border border-lavender-200 bg-white px-2.5 py-0.5 text-[10px] font-medium text-plum-900">
+                            {tech}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-plum-600">No portfolio projects added by this candidate yet.</p>
+            )}
+          </Section>
         </div>
 
         <div className="space-y-5 lg:col-span-5">
@@ -256,6 +329,54 @@ export default function CandidateDetail() {
                   </div>
                 ))}
               </div>
+            )}
+          </Section>
+
+          <Section
+            title="SkillProof Submissions & Evidence"
+            description="Candidate-authorized challenge submissions & human review feedback"
+            action={<Badge variant="violet">{data.skillProofSubmissions?.length ?? 0}</Badge>}
+          >
+            {data.skillProofSubmissions && data.skillProofSubmissions.length > 0 ? (
+              <div className="space-y-3">
+                {data.skillProofSubmissions.map((sub) => (
+                  <div key={sub.id} className="rounded-2xl border border-lavender-200 bg-ivory p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 text-xs font-bold text-plum-950">
+                        <Award className="h-3.5 w-3.5 text-accent" />
+                        {sub.challenge?.title ?? 'SkillProof Challenge'}
+                      </p>
+                      <Badge variant={sub.status === 'verified' ? 'success' : sub.status === 'reviewed' ? 'violet' : 'info'}>
+                        {sub.status}{sub.totalScore !== null ? ` · ${sub.totalScore}%` : ''}
+                      </Badge>
+                    </div>
+                    {sub.reviewerFeedback && (
+                      <p className="text-xs leading-5 text-plum-800">{sub.reviewerFeedback}</p>
+                    )}
+                    {sub.recordedSkillEvidence.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {sub.recordedSkillEvidence.map((sk) => (
+                          <span key={sk} className="inline-flex items-center gap-1 rounded-full border border-[#A8DFCA] bg-mint-100 px-2 py-0.5 text-[10px] font-semibold text-mint-700">
+                            <CheckCircle2 className="h-2.5 w-2.5" /> {sk}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-3 text-[11px]">
+                      <Link to="/recruiter/skillproof" className="font-semibold text-accent hover:underline">
+                        Open in SkillProof Reviews →
+                      </Link>
+                      {sub.attachmentName && (
+                        <a href={api.skillProof.attachmentUrl(sub.id)} className="font-semibold text-plum-800 hover:text-accent">
+                          Download {sub.attachmentName}
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-plum-600">No shared SkillProof submissions yet.</p>
             )}
           </Section>
 

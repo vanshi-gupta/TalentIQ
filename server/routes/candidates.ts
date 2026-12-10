@@ -4,6 +4,7 @@ import { asyncHandler, AppError } from '../middleware/errorHandler.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { canonicalSkill, dedupeSkills } from '../services/skills.js';
 import { analyzeResumeIntegrity } from '../services/integrityRadarService.js';
+import { listAuthorizedSkillProofForCandidate } from '../services/skillProofService.js';
 import {
   cleanupResumeFile,
   getCandidateMatchHistory,
@@ -220,11 +221,13 @@ router.get(
     const scores = [...latestByJob.values()];
     const latest = matches[0];
     const integrityReport = analyzeResumeIntegrity(candidate);
+    const skillProofSubmissions = listAuthorizedSkillProofForCandidate(candidate.id);
     res.json({
       ...candidate,
       resumes: resumes.map((resume) => mapResume(resume)),
       matches,
       integrityReport,
+      skillProofSubmissions,
       resumeCount: resumes.length,
       matchCount: latestByJob.size,
       averageMatchScore: scores.length ? Math.round((scores.reduce((sum, score) => sum + score, 0) / scores.length) * 10) / 10 : null,

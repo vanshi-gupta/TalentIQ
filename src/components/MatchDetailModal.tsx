@@ -39,7 +39,7 @@ export function MatchDetailModal({
           <div className="flex w-full justify-end gap-2 sm:w-auto">
             <Button variant="secondary" onClick={onClose}>Close</Button>
             {displayCandidate && !blindLabel && (
-              <Link to={`/candidates/${displayCandidate.id}`} onClick={onClose}>
+              <Link to={`/recruiter/candidates/${displayCandidate.id}`} onClick={onClose}>
                 <Button>Open full profile</Button>
               </Link>
             )}

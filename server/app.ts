@@ -14,6 +14,7 @@ import aiRouter from './routes/ai.js';
 import paymentsRouter from './routes/payments.js';
 import screeningRouter from './routes/screening.js';
 import candidatePortalRouter from './routes/candidatePortal.js';
+import skillProofRouter from './routes/skillProof.js';
 
 export function createApp(): Express {
   const app = express();
@@ -63,6 +64,7 @@ export function createApp(): Express {
   app.use('/api/payments', paymentsRouter);
   app.use('/api/screening', screeningRouter);
   app.use('/api/candidate', candidatePortalRouter);
+  app.use('/api/skillproof', skillProofRouter);
   app.use('/api', notFoundHandler);
 
   return app;

@@ -99,12 +99,26 @@ function candidateKeywordCorpus(candidate: Candidate): string {
   const experienceText = (candidate.experience ?? [])
     .map((entry) => [entry.title, entry.company, entry.description].filter(Boolean).join(' '))
     .join(' ');
+  const projectText = (candidate.projects ?? [])
+    .map((proj) =>
+      [
+        proj.name,
+        proj.description,
+        proj.contributions,
+        ...(proj.technologies ?? []),
+        ...(proj.demonstratedSkills ?? []),
+      ]
+        .filter(Boolean)
+        .join(' '),
+    )
+    .join(' ');
   return [
     candidate.resumeText ?? '',
     candidate.summary ?? '',
     candidate.title ?? '',
     ...(candidate.skills ?? []),
     experienceText,
+    projectText,
   ].join(' ').toLowerCase();
 }
 

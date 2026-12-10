@@ -180,14 +180,19 @@ export default function CandidateDashboard() {
           <Card className="bg-gradient-to-br from-lavender-50 to-babyblue-100/50 p-5">
             <div className="flex items-center gap-2">
               <MessageSquareText className="h-4 w-4 text-accent" />
-              <h3 className="font-display text-sm font-bold text-plum-950">Interview Readiness</h3>
+              <h3 className="font-display text-sm font-bold text-plum-950">Intelligence Suite Tools</h3>
             </div>
             <p className="mt-1.5 text-xs leading-5 text-plum-700">
-              Practice role-specific technical and STAR behavioral questions tailored to active jobs.
+              Add Proof-of-Skill projects ({data.candidate.projects?.length ?? 0} saved), refine your resume in Impact Lab, or rehearse role-specific interviews.
             </p>
-            <Link to="/candidate/interview-prep" className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-accent hover:underline">
-              Open Interview Prep <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <Link to="/candidate/resume#portfolio" className="inline-flex items-center gap-1 text-xs font-bold text-accent hover:underline">
+                Portfolio & Impact Lab <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link to="/candidate/interview-prep" className="inline-flex items-center gap-1 text-xs font-bold text-plum-800 hover:underline">
+                Interview Prep <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           </Card>
         </div>
       </div>
